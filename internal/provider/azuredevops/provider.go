@@ -1,25 +1,31 @@
 // Package azuredevops contains the Azure DevOps provider adapter.
 package azuredevops
 
-// Provider is an Azure DevOps provider instance. HTTP capabilities are added
-// by the next story.
+// Provider is an Azure DevOps provider instance.
 type Provider struct {
 	id           string
 	organization string
 	project      string
 	user         string
 	token        string
+	client       *Client
 }
 
 // New creates an Azure DevOps provider instance with an already resolved PAT.
-func New(id, organization, project, user, token string) *Provider {
+func New(id, organization, project, user, token string) (*Provider, error) {
+	client, err := NewClient(ClientConfig{ProviderID: id, Token: token})
+	if err != nil {
+		return nil, err
+	}
+
 	return &Provider{
 		id:           id,
 		organization: organization,
 		project:      project,
 		user:         user,
 		token:        token,
-	}
+		client:       client,
+	}, nil
 }
 
 // ID returns the configured provider ID.

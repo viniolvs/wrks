@@ -23,13 +23,17 @@ func NewProviderRegistry(cfg config.Config) provider.Registry {
 
 			switch providerConfig.Type {
 			case config.ProviderTypeAzureDevOps:
-				return azuredevops.New(
+				azureProvider, err := azuredevops.New(
 					providerConfig.ID,
 					providerConfig.Organization,
 					providerConfig.Project,
 					providerConfig.User,
 					token,
-				), nil
+				)
+				if err != nil {
+					return nil, err
+				}
+				return azureProvider, nil
 			default:
 				return nil, fmt.Errorf("tipo de provider %q não suportado", providerConfig.Type)
 			}

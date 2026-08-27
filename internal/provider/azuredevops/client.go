@@ -1,0 +1,150 @@
+package azuredevops
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+)
+
+const (
+	APIVersion         = "7.1"
+	DefaultBaseURL     = "https://dev.azure.com"
+	DefaultHTTPTimeout = 30 * time.Second
+	defaultUserAgent   = "wrks"
+	continuationHeader = "x-ms-continuationtoken"
+)
+
+// ClientConfig configures a client for one Azure DevOps provider instance.
+type ClientConfig struct {
+	ProviderID string
+	BaseURL    string
+	Token      string
+	HTTPClient *http.Client
+	Timeout    time.Duration
+	UserAgent  string
+}
+
+// Response contains non-body metadata returned by Azure DevOps.
+type Response struct {
+	ContinuationToken string
+}
+
+// Client performs authenticated Azure DevOps JSON requests.
+type Client struct {
+	providerID string
+	baseURL    *url.URL
+	token      string
+	httpClient *http.Client
+	userAgent  string
+}
+
+// NewClient creates a client with defaults suitable for the terminal CLI.
+func NewClient(config ClientConfig) (*Client, error) {
+	baseURL := config.BaseURL
+	if baseURL == "" {
+		baseURL = DefaultBaseURL
+	}
+	parsedBaseURL, err := url.Parse(baseURL)
+	if err != nil || parsedBaseURL.Scheme == "" || parsedBaseURL.Host == "" {
+		return nil, fmt.Errorf("invalid Azure DevOps base URL %q", baseURL)
+	}
+
+	httpClient := config.HTTPClient
+	if httpClient == nil {
+		timeout := config.Timeout
+		if timeout == 0 {
+			timeout = DefaultHTTPTimeout
+		}
+		httpClient = &http.Client{Timeout: timeout}
+	}
+
+	userAgent := config.UserAgent
+	if userAgent == "" {
+		userAgent = defaultUserAgent
+	}
+
+	return &Client{
+		providerID: config.ProviderID,
+		baseURL:    parsedBaseURL,
+		token:      config.Token,
+		httpClient: httpClient,
+		userAgent:  userAgent,
+	}, nil
+}
+
+// GetJSON performs a GET request and decodes its JSON body into destination.
+func (c *Client) GetJSON(ctx context.Context, operation, endpoint string, query url.Values, destination any) (Response, error) {
+	requestURL, err := c.resolveURL(endpoint, query)
+	if err != nil {
+		return Response{}, &RequestError{
+			ProviderID: c.providerID,
+			Operation:  operation,
+			Kind:       ErrorInvalidResponse,
+			Cause:      err,
+		}
+	}
+
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, requestURL.String(), nil)
+	if err != nil {
+		return Response{}, &RequestError{
+			ProviderID: c.providerID,
+			Operation:  operation,
+			Kind:       ErrorUnavailable,
+			Cause:      err,
+		}
+	}
+	request.Header.Set("Accept", "application/json")
+	request.Header.Set("User-Agent", c.userAgent)
+	request.SetBasicAuth("", c.token)
+
+	response, err := c.httpClient.Do(request)
+	if err != nil {
+		return Response{}, &RequestError{
+			ProviderID: c.providerID,
+			Operation:  operation,
+			Kind:       ErrorUnavailable,
+			Cause:      err,
+		}
+	}
+	defer response.Body.Close()
+
+	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
+		return Response{}, &RequestError{
+			ProviderID: c.providerID,
+			Operation:  operation,
+			Kind:       errorKindForStatus(response.StatusCode),
+			StatusCode: response.StatusCode,
+		}
+	}
+
+	if err := json.NewDecoder(response.Body).Decode(destination); err != nil {
+		return Response{}, &RequestError{
+			ProviderID: c.providerID,
+			Operation:  operation,
+			Kind:       ErrorInvalidResponse,
+			StatusCode: response.StatusCode,
+			Cause:      err,
+		}
+	}
+
+	return Response{ContinuationToken: response.Header.Get(continuationHeader)}, nil
+}
+
+func (c *Client) resolveURL(endpoint string, query url.Values) (*url.URL, error) {
+	if !strings.HasPrefix(endpoint, "/") {
+		return nil, fmt.Errorf("endpoint must start with '/': %q", endpoint)
+	}
+
+	resolved := c.baseURL.ResolveReference(&url.URL{Path: endpoint})
+	values := make(url.Values, len(query)+1)
+	for key, items := range query {
+		values[key] = append([]string(nil), items...)
+	}
+	values.Set("api-version", APIVersion)
+	resolved.RawQuery = values.Encode()
+	return resolved, nil
+}
