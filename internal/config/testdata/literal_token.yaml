@@ -1,0 +1,9 @@
+version: 1
+providers:
+  - id: azure-work
+    type: azure-devops
+    organization: company
+    project: backend
+    user: user@example.com
+    auth:
+      token: secret-value

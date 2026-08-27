@@ -1,0 +1,16 @@
+version: 1
+providers:
+  - id: azure-work
+    type: azure-devops
+    organization: company
+    project: backend
+    user: user@example.com
+    auth:
+      token_env: AZURE_DEVOPS_PAT
+  - id: azure-work
+    type: azure-devops
+    organization: company
+    project: frontend
+    user: user@example.com
+    auth:
+      token_env: AZURE_DEVOPS_PAT

@@ -6,10 +6,33 @@ import (
 	"testing"
 )
 
+type fakeProviderLister struct {
+	providers []ProviderInfo
+	err       error
+}
+
+func (l fakeProviderLister) ListProviders() ([]ProviderInfo, error) {
+	return l.providers, l.err
+}
+
 func execute(t *testing.T, args ...string) (string, string, error) {
 	t.Helper()
 
-	cmd := NewRootCmd("test-version")
+	cmd := NewRootCmd("test-version", fakeProviderLister{})
+	stdout := new(bytes.Buffer)
+	stderr := new(bytes.Buffer)
+	cmd.SetOut(stdout)
+	cmd.SetErr(stderr)
+	cmd.SetArgs(args)
+
+	err := cmd.Execute()
+	return stdout.String(), stderr.String(), err
+}
+
+func executeWithProviderLister(t *testing.T, lister ProviderLister, args ...string) (string, string, error) {
+	t.Helper()
+
+	cmd := NewRootCmd("test-version", lister)
 	stdout := new(bytes.Buffer)
 	stderr := new(bytes.Buffer)
 	cmd.SetOut(stdout)
@@ -83,5 +106,25 @@ func TestUnknownFlagReturnsUsageError(t *testing.T) {
 
 	if !strings.Contains(err.Error(), "unknown flag") {
 		t.Fatalf("Execute() error = %q, want unknown flag", err)
+	}
+}
+
+func TestProviderListDoesNotRenderCredentials(t *testing.T) {
+	stdout, _, err := executeWithProviderLister(t, fakeProviderLister{providers: []ProviderInfo{{
+		ID:           "azure-work",
+		Type:         "azure-devops",
+		Organization: "company",
+		Project:      "backend",
+		User:         "user@example.com",
+	}}}, "provider", "list")
+	if err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+
+	if !strings.Contains(stdout, "azure-work") || !strings.Contains(stdout, "user@example.com") {
+		t.Fatalf("provider list output = %q", stdout)
+	}
+	if strings.Contains(strings.ToLower(stdout), "token") || strings.Contains(strings.ToLower(stdout), "auth") {
+		t.Fatalf("provider list exposes credential data: %q", stdout)
 	}
 }
