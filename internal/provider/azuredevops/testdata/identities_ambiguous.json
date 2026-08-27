@@ -1,0 +1,6 @@
+{
+  "value": [
+    {"id": "user-1", "displayName": "Ana Silva", "uniqueName": "ana.one@example.com"},
+    {"id": "user-2", "displayName": "Ana Silva", "uniqueName": "ana.two@example.com"}
+  ]
+}

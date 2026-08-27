@@ -3,12 +3,13 @@ package azuredevops
 
 // Provider is an Azure DevOps provider instance.
 type Provider struct {
-	id           string
-	organization string
-	project      string
-	user         string
-	token        string
-	client       *Client
+	id             string
+	organization   string
+	project        string
+	user           string
+	token          string
+	client         *Client
+	identityClient *Client
 }
 
 // New creates an Azure DevOps provider instance with an already resolved PAT.
@@ -17,14 +18,19 @@ func New(id, organization, project, user, token string) (*Provider, error) {
 	if err != nil {
 		return nil, err
 	}
+	identityClient, err := NewClient(ClientConfig{ProviderID: id, BaseURL: DefaultIdentityURL, Token: token})
+	if err != nil {
+		return nil, err
+	}
 
 	return &Provider{
-		id:           id,
-		organization: organization,
-		project:      project,
-		user:         user,
-		token:        token,
-		client:       client,
+		id:             id,
+		organization:   organization,
+		project:        project,
+		user:           user,
+		token:          token,
+		client:         client,
+		identityClient: identityClient,
 	}, nil
 }
 

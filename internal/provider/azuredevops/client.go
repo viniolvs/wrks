@@ -13,6 +13,7 @@ import (
 const (
 	APIVersion         = "7.1"
 	DefaultBaseURL     = "https://dev.azure.com"
+	DefaultIdentityURL = "https://vssps.dev.azure.com"
 	DefaultHTTPTimeout = 30 * time.Second
 	defaultUserAgent   = "wrks"
 	continuationHeader = "x-ms-continuationtoken"
@@ -78,7 +79,26 @@ func NewClient(config ClientConfig) (*Client, error) {
 
 // GetJSON performs a GET request and decodes its JSON body into destination.
 func (c *Client) GetJSON(ctx context.Context, operation, endpoint string, query url.Values, destination any) (Response, error) {
-	requestURL, err := c.resolveURL(endpoint, query)
+	return c.getJSON(ctx, operation, c.baseURL, endpoint, query, destination)
+}
+
+// GetJSONAt performs a GET request against another Azure DevOps service base
+// while retaining the client's authentication and transport configuration.
+func (c *Client) GetJSONAt(ctx context.Context, operation, baseURL, endpoint string, query url.Values, destination any) (Response, error) {
+	parsedBaseURL, err := url.Parse(baseURL)
+	if err != nil || parsedBaseURL.Scheme == "" || parsedBaseURL.Host == "" {
+		return Response{}, &RequestError{
+			ProviderID: c.providerID,
+			Operation:  operation,
+			Kind:       ErrorInvalidResponse,
+			Cause:      fmt.Errorf("invalid Azure DevOps base URL %q", baseURL),
+		}
+	}
+	return c.getJSON(ctx, operation, parsedBaseURL, endpoint, query, destination)
+}
+
+func (c *Client) getJSON(ctx context.Context, operation string, baseURL *url.URL, endpoint string, query url.Values, destination any) (Response, error) {
+	requestURL, err := resolveURL(baseURL, endpoint, query)
 	if err != nil {
 		return Response{}, &RequestError{
 			ProviderID: c.providerID,
@@ -134,12 +154,12 @@ func (c *Client) GetJSON(ctx context.Context, operation, endpoint string, query 
 	return Response{ContinuationToken: response.Header.Get(continuationHeader)}, nil
 }
 
-func (c *Client) resolveURL(endpoint string, query url.Values) (*url.URL, error) {
+func resolveURL(baseURL *url.URL, endpoint string, query url.Values) (*url.URL, error) {
 	if !strings.HasPrefix(endpoint, "/") {
 		return nil, fmt.Errorf("endpoint must start with '/': %q", endpoint)
 	}
 
-	resolved := c.baseURL.ResolveReference(&url.URL{Path: endpoint})
+	resolved := baseURL.ResolveReference(&url.URL{Path: endpoint})
 	values := make(url.Values, len(query)+1)
 	for key, items := range query {
 		values[key] = append([]string(nil), items...)
