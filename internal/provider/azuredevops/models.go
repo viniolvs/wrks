@@ -14,3 +14,14 @@ type repositoryDTO struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 }
+
+type pullRequestDTO struct {
+	ID           int64         `json:"pullRequestId"`
+	Title        string        `json:"title"`
+	Status       string        `json:"status"`
+	URL          string        `json:"url"`
+	CreationDate string        `json:"creationDate"`
+	ClosedDate   *string       `json:"closedDate"`
+	CreatedBy    identityDTO   `json:"createdBy"`
+	Repository   repositoryDTO `json:"repository"`
+}

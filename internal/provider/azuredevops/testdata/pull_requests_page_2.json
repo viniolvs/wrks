@@ -1,0 +1,14 @@
+{
+  "value": [
+    {
+      "pullRequestId": 103,
+      "title": "Remove obsolete setting",
+      "status": "abandoned",
+      "url": "https://dev.azure.com/company/backend/_apis/git/pullRequests/103",
+      "creationDate": "2026-06-25T10:00:00Z",
+      "closedDate": "2026-06-26T10:00:00Z",
+      "createdBy": {"id": "user-1", "displayName": "Ana Silva", "uniqueName": "ana@example.com"},
+      "repository": {"id": "repo-1", "name": "backend"}
+    }
+  ]
+}

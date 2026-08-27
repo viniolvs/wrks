@@ -1,0 +1,23 @@
+{
+  "value": [
+    {
+      "pullRequestId": 101,
+      "title": "Improve authentication",
+      "status": "active",
+      "url": "https://dev.azure.com/company/backend/_apis/git/pullRequests/101",
+      "creationDate": "2026-06-22T10:00:00Z",
+      "createdBy": {"id": "user-1", "displayName": "Ana Silva", "uniqueName": "ana@example.com"},
+      "repository": {"id": "repo-1", "name": "backend"}
+    },
+    {
+      "pullRequestId": 102,
+      "title": "Fix retries",
+      "status": "completed",
+      "url": "https://dev.azure.com/company/backend/_apis/git/pullRequests/102",
+      "creationDate": "2026-06-23T10:00:00Z",
+      "closedDate": "2026-06-24T10:00:00Z",
+      "createdBy": {"id": "user-1", "displayName": "Ana Silva", "uniqueName": "ana@example.com"},
+      "repository": {"id": "repo-1", "name": "backend"}
+    }
+  ]
+}
