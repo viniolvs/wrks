@@ -5,8 +5,10 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -26,6 +28,48 @@ func TestResolveIdentityMatchesExactValuesWithoutCaseSensitivity(t *testing.T) {
 				t.Fatalf("ResolveIdentity() error = %v", err)
 			}
 			if identity.ID != "user-1" || identity.UniqueName != "ana@example.com" {
+				t.Fatalf("ResolveIdentity() = %#v", identity)
+			}
+		})
+	}
+}
+
+func TestResolveIdentityUsesExactLookupForEmailAndID(t *testing.T) {
+	tests := map[string]struct {
+		query     string
+		wantQuery url.Values
+	}{
+		"email": {
+			query:     "vinicius.oliveira@aliare.co",
+			wantQuery: url.Values{"searchFilter": {"MailAddress"}, "filterValue": {"vinicius.oliveira@aliare.co"}},
+		},
+		"ID": {
+			query:     "a832bf0f-9ab7-611d-949b-2f70763a3055",
+			wantQuery: url.Values{"identityIds": {"a832bf0f-9ab7-611d-949b-2f70763a3055"}},
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			body := readFixture(t, "identities_email_only.json")
+			server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+				query := request.URL.Query()
+				for key, want := range tt.wantQuery {
+					if got := query[key]; !slices.Equal(got, want) {
+						t.Fatalf("query[%q] = %q, want %q", key, got, want)
+					}
+				}
+				if query.Get("api-version") != APIVersion || len(query) != len(tt.wantQuery)+1 {
+					t.Fatalf("query = %q", request.URL.RawQuery)
+				}
+				_, _ = writer.Write(body)
+			}))
+			defer server.Close()
+
+			identity, err := newResolverProviderWithServer(t, server).ResolveIdentity(context.Background(), tt.query)
+			if err != nil {
+				t.Fatalf("ResolveIdentity() error = %v", err)
+			}
+			if identity.ID != "a832bf0f-9ab7-611d-949b-2f70763a3055" || identity.DisplayName != "Vinicius de Oliveira Silva" {
 				t.Fatalf("ResolveIdentity() = %#v", identity)
 			}
 		})
@@ -115,9 +159,6 @@ func newResolverProvider(t *testing.T, fixture string) (*Provider, *httptest.Ser
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		switch request.URL.Path {
 		case "/company/_apis/identities":
-			if request.URL.Query().Get("searchFilter") != "General" || request.URL.Query().Get("filterValue") == "" {
-				t.Fatalf("identity query = %q", request.URL.RawQuery)
-			}
 		case "/company/backend/_apis/git/repositories":
 		default:
 			t.Fatalf("unexpected path %q", request.URL.Path)

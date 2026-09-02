@@ -5,9 +5,10 @@ type listResponse[T any] struct {
 }
 
 type identityDTO struct {
-	ID          string `json:"id"`
-	DisplayName string `json:"displayName"`
-	UniqueName  string `json:"uniqueName"`
+	ID                  string `json:"id"`
+	DisplayName         string `json:"displayName"`
+	UniqueName          string `json:"uniqueName"`
+	ProviderDisplayName string `json:"providerDisplayName"`
 }
 
 type repositoryDTO struct {

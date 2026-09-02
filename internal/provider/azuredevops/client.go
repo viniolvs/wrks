@@ -8,6 +8,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/viniolvs/wrks/internal/diagnostic"
 )
 
 const (
@@ -98,6 +100,8 @@ func (c *Client) GetJSONAt(ctx context.Context, operation, baseURL, endpoint str
 }
 
 func (c *Client) getJSON(ctx context.Context, operation string, baseURL *url.URL, endpoint string, query url.Values, destination any) (Response, error) {
+	diagnostic.Verbosef(ctx, "azure-devops: %s", operation)
+	started := time.Now()
 	requestURL, err := resolveURL(baseURL, endpoint, query)
 	if err != nil {
 		return Response{}, &RequestError{
@@ -123,6 +127,7 @@ func (c *Client) getJSON(ctx context.Context, operation string, baseURL *url.URL
 
 	response, err := c.httpClient.Do(request)
 	if err != nil {
+		diagnostic.Debugf(ctx, "azure-devops: GET %s failed after %s (%T)", request.URL.EscapedPath(), time.Since(started).Round(time.Millisecond), err)
 		return Response{}, &RequestError{
 			ProviderID: c.providerID,
 			Operation:  operation,
@@ -131,6 +136,7 @@ func (c *Client) getJSON(ctx context.Context, operation string, baseURL *url.URL
 		}
 	}
 	defer response.Body.Close()
+	diagnostic.Debugf(ctx, "azure-devops: GET %s status=%d duration=%s", request.URL.EscapedPath(), response.StatusCode, time.Since(started).Round(time.Millisecond))
 
 	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
 		return Response{}, &RequestError{

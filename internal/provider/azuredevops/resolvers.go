@@ -11,23 +11,25 @@ import (
 )
 
 var (
-	_ provider.IdentityResolver   = (*Provider)(nil)
-	_ provider.RepositoryResolver = (*Provider)(nil)
+	_ provider.IdentityResolver     = (*Provider)(nil)
+	_ provider.RepositoryResolver   = (*Provider)(nil)
+	_ provider.DefaultIdentityQuery = (*Provider)(nil)
 )
+
+// DefaultIdentityQuery returns the user configured for this provider.
+func (p *Provider) DefaultIdentityQuery() string { return p.user }
 
 // ResolveIdentity resolves an Azure identity by exact ID, unique name, or
 // display name without considering letter case.
 func (p *Provider) ResolveIdentity(ctx context.Context, query string) (domain.Identity, error) {
 	query = strings.TrimSpace(query)
 	var response listResponse[identityDTO]
+	identityQuery, exact := identityLookupQuery(query)
 	_, err := p.identityClient.GetJSON(
 		ctx,
 		"resolve identity",
 		fmt.Sprintf("/%s/_apis/identities", p.organization),
-		url.Values{
-			"searchFilter": {"General"},
-			"filterValue":  {query},
-		},
+		identityQuery,
 		&response,
 	)
 	if err != nil {
@@ -36,14 +38,10 @@ func (p *Provider) ResolveIdentity(ctx context.Context, query string) (domain.Id
 
 	matches := make([]domain.Identity, 0, len(response.Value))
 	for _, candidate := range response.Value {
-		if !identityMatches(candidate, query) {
+		if candidate.ID == "" || (!exact && !identityMatches(candidate, query)) {
 			continue
 		}
-		matches = append(matches, domain.Identity{
-			ID:          candidate.ID,
-			DisplayName: candidate.DisplayName,
-			UniqueName:  candidate.UniqueName,
-		})
+		matches = append(matches, normalizedIdentity(candidate))
 	}
 
 	switch len(matches) {
@@ -54,6 +52,45 @@ func (p *Provider) ResolveIdentity(ctx context.Context, query string) (domain.Id
 	default:
 		return domain.Identity{}, &ResolutionError{Resource: "identity", Query: query, Kind: ResolutionAmbiguous}
 	}
+}
+
+func identityLookupQuery(query string) (url.Values, bool) {
+	switch {
+	case strings.Contains(query, "@"):
+		return url.Values{"searchFilter": {"MailAddress"}, "filterValue": {query}}, true
+	case isUUID(query):
+		return url.Values{"identityIds": {query}}, true
+	case strings.ContainsAny(query, " \t"):
+		return url.Values{"searchFilter": {"DisplayName"}, "filterValue": {query}}, false
+	default:
+		return url.Values{"searchFilter": {"General"}, "filterValue": {query}}, false
+	}
+}
+
+func isUUID(value string) bool {
+	if len(value) != 36 {
+		return false
+	}
+	for index, character := range value {
+		if index == 8 || index == 13 || index == 18 || index == 23 {
+			if character != '-' {
+				return false
+			}
+			continue
+		}
+		if !(character >= '0' && character <= '9') && !(character >= 'a' && character <= 'f') && !(character >= 'A' && character <= 'F') {
+			return false
+		}
+	}
+	return true
+}
+
+func normalizedIdentity(candidate identityDTO) domain.Identity {
+	displayName := candidate.DisplayName
+	if displayName == "" {
+		displayName = candidate.ProviderDisplayName
+	}
+	return domain.Identity{ID: candidate.ID, DisplayName: displayName, UniqueName: candidate.UniqueName}
 }
 
 // ResolveRepository resolves an optional repository name without considering
@@ -100,5 +137,6 @@ func (p *Provider) ResolveRepository(ctx context.Context, name string) (*domain.
 func identityMatches(candidate identityDTO, query string) bool {
 	return strings.EqualFold(candidate.ID, query) ||
 		strings.EqualFold(candidate.UniqueName, query) ||
-		strings.EqualFold(candidate.DisplayName, query)
+		strings.EqualFold(candidate.DisplayName, query) ||
+		strings.EqualFold(candidate.ProviderDisplayName, query)
 }

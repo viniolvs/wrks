@@ -1,22 +1,36 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 
+	"github.com/viniolvs/wrks/internal/app"
 	"github.com/viniolvs/wrks/internal/cli"
 	"github.com/viniolvs/wrks/internal/config"
+	"github.com/viniolvs/wrks/internal/report"
 )
 
 // version is overridden at build time with -ldflags.
 var version = "dev"
 
 func main() {
-	cmd := cli.NewRootCmd(version, configuredProviders{})
+	cmd := cli.NewRootCmd(version, configuredProviders{}, configuredReportRunner{})
 	if err := cmd.Execute(); err != nil {
 		fmt.Fprintln(cmd.ErrOrStderr(), err)
-		os.Exit(1)
+		os.Exit(cli.ExitCode(err))
 	}
+}
+
+type configuredReportRunner struct{}
+
+func (configuredReportRunner) Build(ctx context.Context, query report.PullRequestReportQuery) (report.PullRequestReport, error) {
+	configured, err := config.LoadDefault()
+	if err != nil {
+		return report.PullRequestReport{}, err
+	}
+	service := report.NewPullRequestReportService(app.NewProviderRegistry(configured), nil)
+	return service.Build(ctx, query)
 }
 
 type configuredProviders struct{}

@@ -1,6 +1,7 @@
 package azuredevops
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"errors"
@@ -10,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/viniolvs/wrks/internal/diagnostic"
 )
 
 func TestClientGetJSONSendsAzureHeadersAndAuthentication(t *testing.T) {
@@ -140,6 +143,32 @@ func TestClientUsesDefaultTimeout(t *testing.T) {
 	}
 	if client.httpClient.Timeout != DefaultHTTPTimeout {
 		t.Fatalf("client timeout = %s, want %s", client.httpClient.Timeout, DefaultHTTPTimeout)
+	}
+}
+
+func TestClientDiagnosticsExcludeCredentialsAndQueryValues(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		_, _ = writer.Write([]byte(`{"value":"ok"}`))
+	}))
+	defer server.Close()
+
+	var output bytes.Buffer
+	ctx := diagnostic.WithLogger(context.Background(), &output, diagnostic.Debug)
+	var destination struct {
+		Value string `json:"value"`
+	}
+	_, err := newTestClient(t, server.URL, server.Client()).GetJSON(ctx, "resolve identity", "/org/_apis/identities", url.Values{"filterValue": {"user@example.com"}}, &destination)
+	if err != nil {
+		t.Fatalf("GetJSON() error = %v", err)
+	}
+	logs := output.String()
+	if !strings.Contains(logs, "resolve identity") || !strings.Contains(logs, "GET /org/_apis/identities status=200") {
+		t.Fatalf("diagnostics = %q", logs)
+	}
+	for _, secret := range []string{"secret-token", "Authorization", "user@example.com", "filterValue"} {
+		if strings.Contains(logs, secret) {
+			t.Fatalf("diagnostics expose %q: %q", secret, logs)
+		}
 	}
 }
 

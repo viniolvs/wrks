@@ -33,6 +33,20 @@ func (e *RequestError) Error() string {
 // Unwrap preserves transport, timeout, cancellation, and decode causes.
 func (e *RequestError) Unwrap() error { return e.Cause }
 
+// ExitCode exposes the CLI status appropriate for this request failure.
+func (e *RequestError) ExitCode() int {
+	switch e.Kind {
+	case ErrorAuthentication:
+		return 4
+	case ErrorNotFound:
+		return 3
+	case ErrorRateLimited, ErrorUnavailable:
+		return 5
+	default:
+		return 1
+	}
+}
+
 func errorKindForStatus(statusCode int) ErrorKind {
 	switch {
 	case statusCode == 401 || statusCode == 403:

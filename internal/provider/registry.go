@@ -2,6 +2,8 @@ package provider
 
 import "fmt"
 
+var ErrNotFound = fmt.Errorf("provider not found")
+
 // Factory creates one configured provider on demand.
 type Factory func() (Provider, error)
 
@@ -28,7 +30,7 @@ func NewFactoryRegistry(factories map[string]Factory) *FactoryRegistry {
 func (r *FactoryRegistry) Get(id string) (Provider, error) {
 	factory, ok := r.factories[id]
 	if !ok {
-		return nil, fmt.Errorf("provider %q não encontrado", id)
+		return nil, fmt.Errorf("%w: provider %q", ErrNotFound, id)
 	}
 	provider, err := factory()
 	if err != nil {

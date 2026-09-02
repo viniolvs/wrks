@@ -2,9 +2,28 @@ package cli
 
 import (
 	"bytes"
+	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/viniolvs/wrks/internal/diagnostic"
+	"github.com/viniolvs/wrks/internal/domain"
+	"github.com/viniolvs/wrks/internal/report"
 )
+
+type fakeReportRunner struct {
+	query report.PullRequestReportQuery
+	err   error
+	value report.PullRequestReport
+}
+
+func (r *fakeReportRunner) Build(_ context.Context, query report.PullRequestReportQuery) (report.PullRequestReport, error) {
+	r.query = query
+	return r.value, r.err
+}
 
 type fakeProviderLister struct {
 	providers []ProviderInfo
@@ -18,7 +37,7 @@ func (l fakeProviderLister) ListProviders() ([]ProviderInfo, error) {
 func execute(t *testing.T, args ...string) (string, string, error) {
 	t.Helper()
 
-	cmd := NewRootCmd("test-version", fakeProviderLister{})
+	cmd := NewRootCmd("test-version", fakeProviderLister{}, nil)
 	stdout := new(bytes.Buffer)
 	stderr := new(bytes.Buffer)
 	cmd.SetOut(stdout)
@@ -32,7 +51,7 @@ func execute(t *testing.T, args ...string) (string, string, error) {
 func executeWithProviderLister(t *testing.T, lister ProviderLister, args ...string) (string, string, error) {
 	t.Helper()
 
-	cmd := NewRootCmd("test-version", lister)
+	cmd := NewRootCmd("test-version", lister, nil)
 	stdout := new(bytes.Buffer)
 	stderr := new(bytes.Buffer)
 	cmd.SetOut(stdout)
@@ -87,25 +106,51 @@ func TestVersionUsesProvidedBuildVersion(t *testing.T) {
 	}
 }
 
-func TestPullRequestReportIsExplicitlyNotImplemented(t *testing.T) {
+func TestPullRequestReportRequiresProviderAndFrom(t *testing.T) {
 	_, _, err := execute(t, "report", "pr")
 	if err == nil {
-		t.Fatal("Execute() error = nil, want not implemented error")
+		t.Fatal("Execute() error = nil")
 	}
 
-	if !strings.Contains(err.Error(), "ainda não implementado") {
+	if ExitCode(err) != 2 || !strings.Contains(err.Error(), "--provider") {
 		t.Fatalf("Execute() error = %q", err)
 	}
 }
 
 func TestUnknownFlagReturnsUsageError(t *testing.T) {
-	_, _, err := execute(t, "report", "pr", "--from", "2026-06-22")
+	_, _, err := execute(t, "report", "pr", "--unknown")
 	if err == nil {
 		t.Fatal("Execute() error = nil, want unknown flag error")
 	}
 
-	if !strings.Contains(err.Error(), "unknown flag") {
+	if ExitCode(err) != 2 || !strings.Contains(err.Error(), "unknown flag") {
 		t.Fatalf("Execute() error = %q, want unknown flag", err)
+	}
+}
+
+func TestPullRequestReportWritesJSONOnlyToOutputFile(t *testing.T) {
+	runner := &fakeReportRunner{value: report.PullRequestReport{
+		ProviderID: "azure-work",
+		Subject:    domain.Identity{ID: "user-1", UniqueName: "user@example.com"},
+		Period:     report.ReportPeriod{From: time.Date(2026, time.June, 22, 0, 0, 0, 0, time.Local), To: time.Date(2026, time.June, 22, 23, 59, 59, 0, time.Local), Timezone: time.Local.String()},
+	}}
+	path := filepath.Join(t.TempDir(), "report.json")
+	cmd := NewRootCmd("test-version", fakeProviderLister{}, runner)
+	stdout := new(bytes.Buffer)
+	cmd.SetOut(stdout)
+	cmd.SetArgs([]string{"report", "pr", "--provider", "azure-work", "--from", "2026-06-22", "--json", "--output", path})
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+	if stdout.Len() != 0 {
+		t.Fatalf("stdout = %q, want empty", stdout.String())
+	}
+	content, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("ReadFile() error = %v", err)
+	}
+	if !strings.Contains(string(content), `"schema_version": 1`) {
+		t.Fatalf("output file = %s", content)
 	}
 }
 
@@ -126,5 +171,49 @@ func TestProviderListDoesNotRenderCredentials(t *testing.T) {
 	}
 	if strings.Contains(strings.ToLower(stdout), "token") || strings.Contains(strings.ToLower(stdout), "auth") {
 		t.Fatalf("provider list exposes credential data: %q", stdout)
+	}
+}
+
+func TestPullRequestReportBuildsQueryAndWritesJSON(t *testing.T) {
+	runner := &fakeReportRunner{value: report.PullRequestReport{
+		ProviderID: "azure-work",
+		Subject:    domain.Identity{ID: "user-1", UniqueName: "user@example.com"},
+		Period:     report.ReportPeriod{From: time.Date(2026, time.June, 22, 0, 0, 0, 0, time.Local), To: time.Date(2026, time.June, 22, 23, 59, 59, 0, time.Local), Timezone: time.Local.String()},
+	}}
+	cmd := NewRootCmd("test-version", fakeProviderLister{}, runner)
+	stdout := new(bytes.Buffer)
+	cmd.SetOut(stdout)
+	cmd.SetArgs([]string{"report", "pr", "--provider", "azure-work", "--from", "2026-06-22", "--json"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+	if !strings.Contains(stdout.String(), `"schema_version": 1`) || runner.query.ProviderID != "azure-work" || runner.query.To != nil {
+		t.Fatalf("stdout=%q query=%#v", stdout.String(), runner.query)
+	}
+}
+
+type diagnosticReportRunner struct{}
+
+func (diagnosticReportRunner) Build(ctx context.Context, _ report.PullRequestReportQuery) (report.PullRequestReport, error) {
+	diagnostic.Verbosef(ctx, "operational detail")
+	diagnostic.Debugf(ctx, "debug detail")
+	return report.PullRequestReport{}, nil
+}
+
+func TestPullRequestReportDiagnosticsUseStderrAndPreserveJSON(t *testing.T) {
+	cmd := NewRootCmd("test-version", fakeProviderLister{}, diagnosticReportRunner{})
+	stdout := new(bytes.Buffer)
+	stderr := new(bytes.Buffer)
+	cmd.SetOut(stdout)
+	cmd.SetErr(stderr)
+	cmd.SetArgs([]string{"report", "pr", "--provider", "azure-work", "--from", "2026-06-22", "--json", "--debug"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+	if !strings.Contains(stdout.String(), `"schema_version": 1`) || strings.Contains(stdout.String(), "debug detail") {
+		t.Fatalf("stdout = %q", stdout.String())
+	}
+	if !strings.Contains(stderr.String(), "operational detail") || !strings.Contains(stderr.String(), "debug detail") {
+		t.Fatalf("stderr = %q", stderr.String())
 	}
 }
