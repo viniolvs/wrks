@@ -1,6 +1,7 @@
 # WRKS-002 — Domínio e capability de Pull Requests
 
-**Prioridade:** P0  
+**Prioridade:** P0
+**Milestone:** v0.1
 **Bloqueada por:** WRKS-001  
 **Bloqueia:** WRKS-003, WRKS-004, WRKS-006 e WRKS-007
 

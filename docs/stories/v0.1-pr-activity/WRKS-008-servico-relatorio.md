@@ -1,6 +1,7 @@
 # WRKS-008 — Serviço de relatório de PRs
 
-**Prioridade:** P0  
+**Prioridade:** P0
+**Milestone:** v0.1
 **Bloqueada por:** WRKS-003, WRKS-005, WRKS-006, WRKS-007  
 **Bloqueia:** WRKS-009
 

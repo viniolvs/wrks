@@ -1,6 +1,7 @@
 # WRKS-004 — Cliente HTTP Azure DevOps
 
-**Prioridade:** P0  
+**Prioridade:** P0
+**Milestone:** v0.1
 **Bloqueada por:** WRKS-002, WRKS-003  
 **Bloqueia:** WRKS-005 e WRKS-006
 

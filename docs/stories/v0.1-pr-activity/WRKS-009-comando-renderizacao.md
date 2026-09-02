@@ -1,6 +1,7 @@
 # WRKS-009 — Comando e renderização do relatório
 
-**Prioridade:** P0  
+**Prioridade:** P0
+**Milestone:** v0.1
 **Bloqueada por:** WRKS-001, WRKS-008  
 **Bloqueia:** WRKS-010
 

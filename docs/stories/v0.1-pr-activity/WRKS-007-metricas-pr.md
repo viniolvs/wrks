@@ -1,6 +1,7 @@
 # WRKS-007 — Métricas de Pull Requests
 
-**Prioridade:** P0  
+**Prioridade:** P0
+**Milestone:** v0.1
 **Bloqueada por:** WRKS-002  
 **Bloqueia:** WRKS-008
 

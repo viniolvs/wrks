@@ -1,6 +1,7 @@
 # WRKS-010 — Gate de release do WRKS-001
 
-**Prioridade:** P0 — bloqueio de release  
+**Prioridade:** P0 — bloqueio de release
+**Milestone:** v0.1
 **Bloqueada por:** WRKS-001 a WRKS-009
 
 ## Objetivo

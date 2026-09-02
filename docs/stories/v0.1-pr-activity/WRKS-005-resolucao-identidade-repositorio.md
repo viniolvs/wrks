@@ -1,6 +1,7 @@
 # WRKS-005 — Resolução de identidade e repositório
 
-**Prioridade:** P0  
+**Prioridade:** P0
+**Milestone:** v0.1
 **Bloqueada por:** WRKS-004  
 **Bloqueia:** WRKS-006 e WRKS-008
 

@@ -1,6 +1,7 @@
 # WRKS-001 — Bootstrap da CLI
 
-**Prioridade:** P0  
+**Prioridade:** P0
+**Milestone:** v0.1
 **Bloqueia:** WRKS-002, WRKS-003 e WRKS-009
 
 ## Objetivo

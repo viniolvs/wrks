@@ -1,6 +1,7 @@
 # WRKS-006 — Leitor de Pull Requests Azure DevOps
 
-**Prioridade:** P0  
+**Prioridade:** P0
+**Milestone:** v0.1
 **Bloqueada por:** WRKS-002, WRKS-004, WRKS-005  
 **Bloqueia:** WRKS-008
 
