@@ -5,15 +5,18 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"text/tabwriter"
 	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/viniolvs/wrks/internal/diagnostic"
+	"github.com/viniolvs/wrks/internal/domain"
 	"github.com/viniolvs/wrks/internal/provider"
 	"github.com/viniolvs/wrks/internal/report"
 	"github.com/viniolvs/wrks/internal/ui"
+	"github.com/viniolvs/wrks/internal/workitems"
 )
 
 var errNotImplemented = errors.New("comando ainda não implementado")
@@ -35,6 +38,17 @@ type ProviderLister interface {
 // PullRequestReportRunner builds reports for the CLI.
 type PullRequestReportRunner interface {
 	Build(context.Context, report.PullRequestReportQuery) (report.PullRequestReport, error)
+}
+
+// WorkItemRunner runs read-only work item use cases.
+type WorkItemRunner interface {
+	List(context.Context, string, workitems.ListQuery) ([]domain.WorkItem, error)
+	Get(context.Context, domain.WorkItemRef) (domain.WorkItem, error)
+}
+
+// LinkOpener opens a URL in the user's browser.
+type LinkOpener interface {
+	Open(context.Context, string) error
 }
 
 // UsageError identifies invalid command input.
@@ -62,7 +76,7 @@ func ExitCode(err error) int {
 // NewRootCmd creates the wrks command tree. Version is supplied by the
 // composition root so builds can inject release metadata without the CLI
 // reading Git state at runtime.
-func NewRootCmd(version string, providerLister ProviderLister, reportRunner PullRequestReportRunner) *cobra.Command {
+func NewRootCmd(version string, providerLister ProviderLister, reportRunner PullRequestReportRunner, workItemRunner WorkItemRunner, linkOpener LinkOpener) *cobra.Command {
 	root := &cobra.Command{
 		Use:           "wrks",
 		Short:         "Centraliza seu trabalho no terminal",
@@ -75,12 +89,126 @@ func NewRootCmd(version string, providerLister ProviderLister, reportRunner Pull
 		},
 	}
 
-	root.AddCommand(newReportCmd(reportRunner), newProviderCmd(providerLister))
+	root.AddCommand(newReportCmd(reportRunner), newProviderCmd(providerLister), newWorkCmd(workItemRunner, linkOpener))
 	root.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {
 		return &UsageError{Cause: err}
 	})
 
 	return root
+}
+
+func newWorkCmd(runner WorkItemRunner, opener LinkOpener) *cobra.Command {
+	work := &cobra.Command{
+		Use:     "work",
+		Aliases: []string{"w"},
+		Short:   "Consulta work items atribuídos no Azure DevOps",
+		RunE:    func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
+	}
+
+	var providerID string
+	var includeAll, jsonOutput bool
+	var types, states []string
+	list := &cobra.Command{
+		Use:   "list",
+		Short: "Lista work items atribuídos",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if providerID == "" {
+				return &UsageError{Cause: errors.New("--provider é obrigatório")}
+			}
+			if runner == nil {
+				return errors.New("consulta de work items não configurada")
+			}
+			for _, value := range append(append([]string(nil), types...), states...) {
+				if strings.TrimSpace(value) == "" {
+					return &UsageError{Cause: errors.New("--type e --state não aceitam valores vazios")}
+				}
+			}
+			items, err := runner.List(cmd.Context(), providerID, workitems.ListQuery{
+				IncludeComplete: includeAll || len(states) > 0,
+				Types:           types,
+				States:          states,
+			})
+			if err != nil {
+				return err
+			}
+			if jsonOutput {
+				content, err := ui.RenderWorkItemsJSON(items)
+				if err != nil {
+					return err
+				}
+				_, _ = cmd.OutOrStdout().Write(content)
+				return nil
+			}
+			_, _ = cmd.OutOrStdout().Write(ui.RenderWorkItemsText(items))
+			return nil
+		},
+	}
+	list.Flags().StringVarP(&providerID, "provider", "p", "", "ID do provider configurado")
+	list.Flags().BoolVar(&includeAll, "all", false, "Inclui work items concluídos")
+	list.Flags().BoolVar(&jsonOutput, "json", false, "Emite JSON em stdout")
+	list.Flags().StringArrayVar(&types, "type", nil, "Filtra por tipo (pode ser repetido)")
+	list.Flags().StringArrayVar(&states, "state", nil, "Filtra por estado (pode ser repetido)")
+	work.AddCommand(list)
+
+	work.AddCommand(newWorkItemCommand("show", "Exibe os detalhes de um work item", runner, false, nil))
+	work.AddCommand(newWorkItemCommand("open", "Abre o work item no navegador", runner, true, opener))
+	return work
+}
+
+func newWorkItemCommand(name, short string, runner WorkItemRunner, open bool, opener LinkOpener) *cobra.Command {
+	var jsonOutput bool
+	command := &cobra.Command{
+		Use:   name + " <provider:id>",
+		Short: short,
+		Args: func(_ *cobra.Command, args []string) error {
+			if len(args) != 1 {
+				return &UsageError{Cause: fmt.Errorf("informe uma referência provider:id")}
+			}
+			if _, err := domain.ParseWorkItemRef(args[0]); err != nil {
+				return &UsageError{Cause: err}
+			}
+			return nil
+		},
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if runner == nil {
+				return errors.New("consulta de work items não configurada")
+			}
+			ref, _ := domain.ParseWorkItemRef(args[0])
+			item, err := runner.Get(cmd.Context(), ref)
+			if err != nil {
+				return err
+			}
+			if open {
+				if item.URL == "" {
+					return errors.New("work item não possui URL para abrir")
+				}
+				if opener == nil {
+					fmt.Fprintf(cmd.OutOrStdout(), "Não foi possível abrir o navegador. URL: %s\n", item.URL)
+					return nil
+				}
+				if err := opener.Open(cmd.Context(), item.URL); err != nil {
+					fmt.Fprintf(cmd.OutOrStdout(), "Não foi possível abrir o navegador. URL: %s\n", item.URL)
+					return nil
+				}
+				return nil
+			}
+			if jsonOutput {
+				content, err := ui.RenderWorkItemJSON(item)
+				if err != nil {
+					return err
+				}
+				_, _ = cmd.OutOrStdout().Write(content)
+				return nil
+			}
+			_, _ = cmd.OutOrStdout().Write(ui.RenderWorkItemText(item))
+			return nil
+		},
+	}
+	if !open {
+		command.Flags().BoolVar(&jsonOutput, "json", false, "Emite JSON em stdout")
+	}
+	return command
 }
 
 func newProviderCmd(providerLister ProviderLister) *cobra.Command {
@@ -196,7 +324,7 @@ func newReportCmd(reportRunner PullRequestReportRunner) *cobra.Command {
 			return nil
 		},
 	}
-	pr.Flags().StringVar(&providerID, "provider", "", "ID do provider configurado")
+	pr.Flags().StringVarP(&providerID, "provider", "p", "", "ID do provider configurado")
 	pr.Flags().StringVar(&user, "user", "", "Usuário que será usado no relatório")
 	pr.Flags().StringVar(&repository, "repository", "", "Restringe o relatório a um repositório")
 	pr.Flags().StringVar(&fromValue, "from", "", "Início do período (YYYY-MM-DD)")

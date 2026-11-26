@@ -8,18 +8,40 @@ import (
 	"github.com/viniolvs/wrks/internal/app"
 	"github.com/viniolvs/wrks/internal/cli"
 	"github.com/viniolvs/wrks/internal/config"
+	"github.com/viniolvs/wrks/internal/domain"
 	"github.com/viniolvs/wrks/internal/report"
+	"github.com/viniolvs/wrks/internal/workitems"
 )
 
 // version is overridden at build time with -ldflags.
 var version = "dev"
 
 func main() {
-	cmd := cli.NewRootCmd(version, configuredProviders{}, configuredReportRunner{})
+	cmd := cli.NewRootCmd(version, configuredProviders{}, configuredReportRunner{}, configuredWorkItemRunner{}, cli.SystemLinkOpener{})
 	if err := cmd.Execute(); err != nil {
 		fmt.Fprintln(cmd.ErrOrStderr(), err)
 		os.Exit(cli.ExitCode(err))
 	}
+}
+
+type configuredWorkItemRunner struct{}
+
+func (configuredWorkItemRunner) List(ctx context.Context, providerID string, query workitems.ListQuery) ([]domain.WorkItem, error) {
+	configured, err := config.LoadDefault()
+	if err != nil {
+		return nil, err
+	}
+	service := workitems.NewService(app.NewProviderRegistry(configured))
+	return service.List(ctx, providerID, query)
+}
+
+func (configuredWorkItemRunner) Get(ctx context.Context, ref domain.WorkItemRef) (domain.WorkItem, error) {
+	configured, err := config.LoadDefault()
+	if err != nil {
+		return domain.WorkItem{}, err
+	}
+	service := workitems.NewService(app.NewProviderRegistry(configured))
+	return service.Get(ctx, ref)
 }
 
 type configuredReportRunner struct{}

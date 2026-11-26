@@ -1,9 +1,9 @@
 # wrks
 
 `wrks` é uma CLI experimental para consultar e organizar trabalho vindo de
-fontes diferentes. A primeira entrega gera relatórios quantitativos de Pull
-Requests do Azure DevOps; a visão de longo prazo inclui uma camada pessoal de
-trabalho, independente das fontes remotas.
+fontes diferentes. Hoje ela gera relatórios quantitativos de Pull Requests e
+consulta work items atribuídos no Azure DevOps; a visão de longo prazo inclui
+uma camada pessoal de trabalho, independente das fontes remotas.
 
 ## Instalação
 
@@ -36,10 +36,10 @@ providers:
 
 O arquivo guarda apenas o nome da variável de ambiente. Defina o valor do PAT
 fora dele, por exemplo `export AZURE_DEVOPS_PAT='<token>'`. Para este uso
-somente leitura, conceda ao PAT apenas os escopos **Code (Read)** e **Identity
-(Read)** necessários ao projeto: o primeiro lê Pull Requests e repositórios, e
-o segundo resolve o usuário configurado. Não use nem compartilhe um token com
-permissões de escrita.
+somente leitura, conceda ao PAT apenas os escopos **Code (Read)**,
+**Identity (Read)** e **Work Items (Read)** necessários ao projeto. Eles leem
+Pull Requests/repositórios, resolvem o usuário configurado e consultam work
+items. Não use nem compartilhe um token com permissões de escrita.
 
 Confira os providers configurados com:
 
@@ -63,6 +63,26 @@ e o fim precisos desses dias. `--user` substitui o usuário do provider e
 Com `--json`, a saída é JSON puro com `schema_version: 1`; durações são
 expressas em segundos. Com `--output`, o conteúdo é gravado de forma atômica.
 
+## Work items do Azure DevOps
+
+Liste os work items atribuídos ao usuário configurado no projeto do provider:
+
+```bash
+wrks work list --provider azure-work
+wrks work list -p azure-work --type Task --type Bug --state "Active" --state "PR Aberta"
+wrks w list --provider azure-work --all --json
+wrks work show azure-work:4821
+wrks w open azure-work:4821
+```
+
+`work` e `w` são formas equivalentes. `--provider` também aceita `-p`. Os
+filtros `--type` e `--state` podem ser repetidos; valores no mesmo filtro são
+combinados com OR, e tipo com estado usa AND. Um filtro explícito de estado
+inclui os itens correspondentes mesmo quando concluídos. Sem `--state`, a
+listagem oculta estados normalmente concluídos; `--all` os inclui. `show` exibe
+os detalhes e a URL do item. `open` tenta abrir essa URL no navegador e a
+imprime caso não consiga.
+
 ## Semântica das métricas
 
 - **Criados, concluídos e abandonados no período** usam, respectivamente, a
@@ -81,8 +101,9 @@ produtividade de uma pessoa.
 
 ## Limitações e privacidade
 
-Esta versão suporta apenas Azure DevOps e relatórios de Pull Requests. Não há
-comparação de time, persistência local, sincronização, GitHub ou cache. O
+Esta versão suporta Azure DevOps para relatórios de Pull Requests e consulta de
+work items atribuídos. Não há escrita de work items, comparação de time,
+persistência local, sincronização, GitHub ou cache. O
 comando consulta a API remota durante a execução; não armazene tokens em YAML,
 relatórios, fixtures, logs ou tickets. Revogue o PAT imediatamente se ele for
 exposto.

@@ -1,6 +1,7 @@
 package azuredevops
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -81,7 +82,16 @@ func NewClient(config ClientConfig) (*Client, error) {
 
 // GetJSON performs a GET request and decodes its JSON body into destination.
 func (c *Client) GetJSON(ctx context.Context, operation, endpoint string, query url.Values, destination any) (Response, error) {
-	return c.getJSON(ctx, operation, c.baseURL, endpoint, query, destination)
+	return c.requestJSON(ctx, http.MethodGet, operation, c.baseURL, endpoint, query, nil, destination)
+}
+
+// PostJSON performs an authenticated JSON POST and decodes its JSON response.
+func (c *Client) PostJSON(ctx context.Context, operation, endpoint string, query url.Values, body, destination any) (Response, error) {
+	encoded, err := json.Marshal(body)
+	if err != nil {
+		return Response{}, &RequestError{ProviderID: c.providerID, Operation: operation, Kind: ErrorInvalidResponse, Cause: err}
+	}
+	return c.requestJSON(ctx, http.MethodPost, operation, c.baseURL, endpoint, query, encoded, destination)
 }
 
 // GetJSONAt performs a GET request against another Azure DevOps service base
@@ -96,10 +106,10 @@ func (c *Client) GetJSONAt(ctx context.Context, operation, baseURL, endpoint str
 			Cause:      fmt.Errorf("invalid Azure DevOps base URL %q", baseURL),
 		}
 	}
-	return c.getJSON(ctx, operation, parsedBaseURL, endpoint, query, destination)
+	return c.requestJSON(ctx, http.MethodGet, operation, parsedBaseURL, endpoint, query, nil, destination)
 }
 
-func (c *Client) getJSON(ctx context.Context, operation string, baseURL *url.URL, endpoint string, query url.Values, destination any) (Response, error) {
+func (c *Client) requestJSON(ctx context.Context, method, operation string, baseURL *url.URL, endpoint string, query url.Values, body []byte, destination any) (Response, error) {
 	diagnostic.Verbosef(ctx, "azure-devops: %s", operation)
 	started := time.Now()
 	requestURL, err := resolveURL(baseURL, endpoint, query)
@@ -112,7 +122,7 @@ func (c *Client) getJSON(ctx context.Context, operation string, baseURL *url.URL
 		}
 	}
 
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, requestURL.String(), nil)
+	request, err := http.NewRequestWithContext(ctx, method, requestURL.String(), bytes.NewReader(body))
 	if err != nil {
 		return Response{}, &RequestError{
 			ProviderID: c.providerID,
@@ -123,11 +133,14 @@ func (c *Client) getJSON(ctx context.Context, operation string, baseURL *url.URL
 	}
 	request.Header.Set("Accept", "application/json")
 	request.Header.Set("User-Agent", c.userAgent)
+	if method == http.MethodPost {
+		request.Header.Set("Content-Type", "application/json")
+	}
 	request.SetBasicAuth("", c.token)
 
 	response, err := c.httpClient.Do(request)
 	if err != nil {
-		diagnostic.Debugf(ctx, "azure-devops: GET %s failed after %s (%T)", request.URL.EscapedPath(), time.Since(started).Round(time.Millisecond), err)
+		diagnostic.Debugf(ctx, "azure-devops: %s %s failed after %s (%T)", method, request.URL.EscapedPath(), time.Since(started).Round(time.Millisecond), err)
 		return Response{}, &RequestError{
 			ProviderID: c.providerID,
 			Operation:  operation,
@@ -136,7 +149,7 @@ func (c *Client) getJSON(ctx context.Context, operation string, baseURL *url.URL
 		}
 	}
 	defer response.Body.Close()
-	diagnostic.Debugf(ctx, "azure-devops: GET %s status=%d duration=%s", request.URL.EscapedPath(), response.StatusCode, time.Since(started).Round(time.Millisecond))
+	diagnostic.Debugf(ctx, "azure-devops: %s %s status=%d duration=%s", method, request.URL.EscapedPath(), response.StatusCode, time.Since(started).Round(time.Millisecond))
 
 	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
 		return Response{}, &RequestError{

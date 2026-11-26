@@ -66,6 +66,63 @@ func TestWriteFileAtomically(t *testing.T) {
 	}
 }
 
+func TestRenderWorkItemTextStripsDescriptionMarkupAndShowsLink(t *testing.T) {
+	item := domain.WorkItem{
+		Ref:   domain.WorkItemRef{Provider: "azure-work", ID: "42"},
+		Title: "Fix bug", Type: "Bug", State: "Active",
+		Description: "<p>Fix &amp; verify</p><p>Second line</p>", URL: "https://example.test/item/42",
+	}
+	output := string(RenderWorkItemText(item))
+	for _, expected := range []string{"azure-work:42", "Fix bug", "Fix & verify", "Second line", "https://example.test/item/42"} {
+		if !strings.Contains(output, expected) {
+			t.Fatalf("text output missing %q: %q", expected, output)
+		}
+	}
+	if strings.Contains(output, "<p>") {
+		t.Fatalf("text output contains HTML: %q", output)
+	}
+}
+
+func TestRenderWorkItemsJSONIsVersionedAndKeepsReferences(t *testing.T) {
+	output, err := RenderWorkItemsJSON([]domain.WorkItem{{
+		Ref: domain.WorkItemRef{Provider: "azure-work", ID: "42"}, Title: "Fix bug", Type: "Bug", State: "Active",
+	}})
+	if err != nil {
+		t.Fatalf("RenderWorkItemsJSON() error = %v", err)
+	}
+	var decoded struct {
+		SchemaVersion int `json:"schema_version"`
+		Items         []struct {
+			Ref   string `json:"ref"`
+			Title string `json:"title"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(output, &decoded); err != nil {
+		t.Fatalf("JSON output invalid: %v", err)
+	}
+	if decoded.SchemaVersion != 1 || len(decoded.Items) != 1 || decoded.Items[0].Ref != "azure-work:42" || decoded.Items[0].Title != "Fix bug" {
+		t.Fatalf("JSON output = %s", output)
+	}
+}
+
+func TestRenderWorkItemsTextShowsIterationPathAndAllowsMissingPath(t *testing.T) {
+	output := string(RenderWorkItemsText([]domain.WorkItem{
+		{
+			Ref: domain.WorkItemRef{Provider: "azure-work", ID: "42"}, Title: "In current sprint",
+			Type: "Task", State: "Active", IterationPath: "Project\\Team\\Sprint 4",
+		},
+		{
+			Ref: domain.WorkItemRef{Provider: "azure-work", ID: "43"}, Title: "No sprint assigned",
+			Type: "Bug", State: "New",
+		},
+	}))
+	for _, expected := range []string{"ITERATION", "Project\\Team\\Sprint 4", "In current sprint", "No sprint assigned"} {
+		if !strings.Contains(output, expected) {
+			t.Fatalf("work item list missing %q: %q", expected, output)
+		}
+	}
+}
+
 func testReport(cycleTime *metrics.DurationStats) report.PullRequestReport {
 	location := time.UTC
 	return report.PullRequestReport{

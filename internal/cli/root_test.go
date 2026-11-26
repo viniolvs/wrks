@@ -37,7 +37,7 @@ func (l fakeProviderLister) ListProviders() ([]ProviderInfo, error) {
 func execute(t *testing.T, args ...string) (string, string, error) {
 	t.Helper()
 
-	cmd := NewRootCmd("test-version", fakeProviderLister{}, nil)
+	cmd := NewRootCmd("test-version", fakeProviderLister{}, nil, nil, nil)
 	stdout := new(bytes.Buffer)
 	stderr := new(bytes.Buffer)
 	cmd.SetOut(stdout)
@@ -51,7 +51,7 @@ func execute(t *testing.T, args ...string) (string, string, error) {
 func executeWithProviderLister(t *testing.T, lister ProviderLister, args ...string) (string, string, error) {
 	t.Helper()
 
-	cmd := NewRootCmd("test-version", lister, nil)
+	cmd := NewRootCmd("test-version", lister, nil, nil, nil)
 	stdout := new(bytes.Buffer)
 	stderr := new(bytes.Buffer)
 	cmd.SetOut(stdout)
@@ -135,7 +135,7 @@ func TestPullRequestReportWritesJSONOnlyToOutputFile(t *testing.T) {
 		Period:     report.ReportPeriod{From: time.Date(2026, time.June, 22, 0, 0, 0, 0, time.Local), To: time.Date(2026, time.June, 22, 23, 59, 59, 0, time.Local), Timezone: time.Local.String()},
 	}}
 	path := filepath.Join(t.TempDir(), "report.json")
-	cmd := NewRootCmd("test-version", fakeProviderLister{}, runner)
+	cmd := NewRootCmd("test-version", fakeProviderLister{}, runner, nil, nil)
 	stdout := new(bytes.Buffer)
 	cmd.SetOut(stdout)
 	cmd.SetArgs([]string{"report", "pr", "--provider", "azure-work", "--from", "2026-06-22", "--json", "--output", path})
@@ -180,7 +180,7 @@ func TestPullRequestReportBuildsQueryAndWritesJSON(t *testing.T) {
 		Subject:    domain.Identity{ID: "user-1", UniqueName: "user@example.com"},
 		Period:     report.ReportPeriod{From: time.Date(2026, time.June, 22, 0, 0, 0, 0, time.Local), To: time.Date(2026, time.June, 22, 23, 59, 59, 0, time.Local), Timezone: time.Local.String()},
 	}}
-	cmd := NewRootCmd("test-version", fakeProviderLister{}, runner)
+	cmd := NewRootCmd("test-version", fakeProviderLister{}, runner, nil, nil)
 	stdout := new(bytes.Buffer)
 	cmd.SetOut(stdout)
 	cmd.SetArgs([]string{"report", "pr", "--provider", "azure-work", "--from", "2026-06-22", "--json"})
@@ -189,6 +189,21 @@ func TestPullRequestReportBuildsQueryAndWritesJSON(t *testing.T) {
 	}
 	if !strings.Contains(stdout.String(), `"schema_version": 1`) || runner.query.ProviderID != "azure-work" || runner.query.To != nil {
 		t.Fatalf("stdout=%q query=%#v", stdout.String(), runner.query)
+	}
+}
+
+func TestPullRequestReportAcceptsShortProviderFlag(t *testing.T) {
+	runner := &fakeReportRunner{}
+	cmd := NewRootCmd("test-version", fakeProviderLister{}, runner, nil, nil)
+	stdout := new(bytes.Buffer)
+	cmd.SetOut(stdout)
+	cmd.SetErr(new(bytes.Buffer))
+	cmd.SetArgs([]string{"report", "pr", "-p", "azure-work", "--from", "2026-06-22", "--json"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+	if runner.query.ProviderID != "azure-work" || !strings.Contains(stdout.String(), `"schema_version": 1`) {
+		t.Fatalf("query=%#v output=%q", runner.query, stdout.String())
 	}
 }
 
@@ -201,7 +216,7 @@ func (diagnosticReportRunner) Build(ctx context.Context, _ report.PullRequestRep
 }
 
 func TestPullRequestReportDiagnosticsUseStderrAndPreserveJSON(t *testing.T) {
-	cmd := NewRootCmd("test-version", fakeProviderLister{}, diagnosticReportRunner{})
+	cmd := NewRootCmd("test-version", fakeProviderLister{}, diagnosticReportRunner{}, nil, nil)
 	stdout := new(bytes.Buffer)
 	stderr := new(bytes.Buffer)
 	cmd.SetOut(stdout)
